@@ -112,15 +112,17 @@ static BOOL CALLBACK notify_one(HWND h, LPARAM lp)
 {
     wchar_t cls[24];
     DWORD_PTR r;
-    if (lp && (int)(GetTickCount() - (DWORD)lp) > 0) return FALSE;
     if (GetClassNameW(h, cls, ARRAYSIZE(cls)) && CompareStringOrdinal(cls, ARRAYSIZE(CHROME_CLASS) - 1,
-                                                                    CHROME_CLASS, ARRAYSIZE(CHROME_CLASS) - 1, FALSE) == CSTR_EQUAL)
-        SendMessageTimeoutW(h, WM_DISPLAYCHANGE, 32, MAKELPARAM(GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)),
-                            SMTO_ABORTIFHUNG, 100, &r);
+                                                                    CHROME_CLASS, ARRAYSIZE(CHROME_CLASS) - 1, FALSE) == CSTR_EQUAL) {
+        LPARAM size = MAKELPARAM(GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        if (lp && (int)(GetTickCount() - (DWORD)lp) > 0) PostMessageW(h, WM_DISPLAYCHANGE, 32, size);
+        else SendMessageTimeoutW(h, WM_DISPLAYCHANGE, 32, size, SMTO_ABORTIFHUNG, 100, &r);
+    }
     return TRUE;
 }
 
-/* A limit for the keyboard hook: Windows drops a hook that is slow to return. */
+/* Waits for each window up to the limit, then only posts: Windows drops a keyboard hook
+ * that is slow to return. */
 static void notify_chromium(DWORD limit_ms) { EnumWindows(notify_one, limit_ms ? (LPARAM)((GetTickCount() + limit_ms) | 1) : 0); }
 
 /* Remembered in HKCU while lowered: if SnipFix dies in those few hundred ms, the
@@ -266,10 +268,10 @@ static DWORD WINAPI snipaste_thread(void *arg)
             if (change != INVALID_HANDLE_VALUE) { ichange = n; h[n++] = change; }
             r = WaitForMultipleObjects(n, h, FALSE, ini[0] && !ichange ? 5000 : INFINITE);   /* no notifications: poll */
             if (r == WAIT_FAILED || (process && r == WAIT_OBJECT_0 + 1)) break;
-            if (r == WAIT_OBJECT_0) { Sleep(200); continue; }
-            if (r != WAIT_TIMEOUT) {
-                Sleep(200);                     /* let it finish writing */
-                if (!FindNextChangeNotification(change)) { FindCloseChangeNotification(change); change = INVALID_HANDLE_VALUE; }
+            if (r != WAIT_TIMEOUT) Sleep(200);  /* let it finish writing */
+            if (ichange && r == WAIT_OBJECT_0 + ichange && !FindNextChangeNotification(change)) {
+                FindCloseChangeNotification(change);
+                change = INVALID_HANDLE_VALUE;
             }
             snipaste_read_keys(ini);
         }
