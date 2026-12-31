@@ -78,6 +78,30 @@ static void test_needs_adjust(void)
     CHECK(sf_needs_adjust(SF_LEVEL_80_NITS + 1));
 }
 
+static void test_snipaste_cycle(void)
+{
+    SfState s = { 0 };
+    CHECK(sf_on_event(&s, SF_EV_SNIPASTE_SHOWN) == SF_ACT_NONE);  /* started from its tray icon */
+    CHECK(sf_on_event(&s, SF_EV_SNIPASTE_KEY) == SF_ACT_BEGIN && s.active);
+    CHECK(sf_on_event(&s, SF_EV_SNIPASTE_KEY) == SF_ACT_NONE);    /* key auto-repeat */
+    CHECK(sf_on_event(&s, SF_EV_SNIPASTE_SHOWN) == SF_ACT_END_SOON);
+    CHECK(sf_on_event(&s, SF_EV_TIMER) == SF_ACT_END && !s.active);
+    CHECK(sf_on_event(&s, SF_EV_OVERLAY_CREATED) == SF_ACT_BEGIN);
+    CHECK(sf_on_event(&s, SF_EV_SNIPASTE_SHOWN) == SF_ACT_NONE);  /* Snipping Tool has not grabbed yet */
+}
+
+static void test_snipaste_hotkeys(void)
+{
+    CHECK(sf_parse_hotkey(L"16777264, 112") == 0x70);                           /* F1 */
+    CHECK(sf_parse_hotkey(L"83886128, 112") == (SF_MOD_CTRL | 0x70));           /* Ctrl+F1 */
+    CHECK(sf_parse_hotkey(L"134217815, 87") == (SF_MOD_ALT | 'W'));
+    /* modifiers in both numbers: Alt+[, Ctrl+Alt+A */
+    CHECK(sf_parse_hotkey(L"134217819, 134217947") == (SF_MOD_ALT | 0xDB));
+    CHECK(sf_parse_hotkey(L"201326657, 201326657") == (SF_MOD_CTRL | SF_MOD_ALT | 'A'));
+    CHECK(!sf_parse_hotkey(L""));                                              /* turned off */
+    CHECK(!sf_parse_hotkey(L"F1") && !sf_parse_hotkey(L"112") && !sf_parse_hotkey(L"1, x"));
+}
+
 int main(void)
 {
     test_overlay_cycle();
@@ -88,6 +112,8 @@ int main(void)
     test_cancel();
     test_direct_capture_keys();
     test_needs_adjust();
+    test_snipaste_cycle();
+    test_snipaste_hotkeys();
     printf("%d checks, %d failures\n", checks, failures);
     return failures != 0;
 }

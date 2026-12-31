@@ -4,7 +4,9 @@
 # Opens a test page with reference colours and a PNG carrying gAMA+cHRM (what puts a Chromium
 # window into FP16 output) in a separate Edge instance, takes screenshots every way Windows
 # offers, and checks the colours. Don't touch the mouse or keyboard while it runs.
-param([string]$Exe = (Join-Path $PSScriptRoot '..\build\SnipFix.exe'), [switch]$NoSnipFix)
+# If Snipaste is running (its HDR colour adjustment off), its Snip hotkey is tested too;
+# -SnipasteKey is that key's virtual-key code (F1 by default), -SnipasteModifier the one held with it.
+param([string]$Exe = (Join-Path $PSScriptRoot '..\build\SnipFix.exe'), [switch]$NoSnipFix, [int]$SnipasteKey = 0x70, [int]$SnipasteModifier = 0)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type -Language CSharp @'
@@ -169,6 +171,27 @@ function Report($w, $what) {
   Check ([Math]::Abs([T]::Nits() - $orig) -lt 1) "${what}: SDR white back to $orig nits"
 }
 
+# Snipaste shows the frame it grabbed in its own overlay: read it off the screen. The dragged
+# selection is the part it does not dim.
+function SnipasteVia($h, $bl, $what) {
+  [T]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
+  StartWatch; Start-Sleep -Milliseconds 100
+  if ($SnipasteModifier) { [T]::Key($SnipasteModifier, $false) }
+  [T]::Key($SnipasteKey, $false); [T]::Key($SnipasteKey, $true)
+  if ($SnipasteModifier) { [T]::Key($SnipasteModifier, $true) }
+  for ($k = 0; $k -lt 200 -and [T]::FindTitle('Snipper - Snipaste') -eq [IntPtr]::Zero; $k++) { Start-Sleep -Milliseconds 10 }
+  if ([T]::FindTitle('Snipper - Snipaste') -eq [IntPtr]::Zero) { [void](StopWatch); Check $false "${what}: its overlay did not appear (another hotkey? use -SnipasteKey, -SnipasteModifier)"; return }
+  Start-Sleep -Milliseconds 600
+  Drag $bl; Start-Sleep -Milliseconds 300
+  $vs = [Windows.Forms.SystemInformation]::VirtualScreen
+  $b = New-Object Drawing.Bitmap $vs.Width, $vs.Height; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($vs.X, $vs.Y, 0, 0, $b.Size); $g.Dispose()
+  $got = MeasureBlocks $b ($bl.x0 - $vs.X) ($bl.y0 - $vs.Y) $bl.w; $b.Dispose()
+  for ($k = 0; $k -lt 4 -and [T]::FindTitle('Snipper - Snipaste') -ne [IntPtr]::Zero; $k++) { [T]::Key(0x1B, $false); [T]::Key(0x1B, $true); Start-Sleep -Milliseconds 500 }
+  $w = StopWatch
+  CheckColours $got $what
+  Report $w $what
+}
+
 $sf = $null
 try {
   if (-not $NoSnipFix) {
@@ -215,6 +238,10 @@ try {
     $b.Dispose()
   } else { Check $false 'Alt+PrtScn: no image in the clipboard' }
   Report $w 'Alt+PrtScn'
+  if (Get-Process Snipaste -ErrorAction SilentlyContinue) {
+    "3a. Snipaste's Snip hotkey"
+    SnipasteVia $h $bl 'Snipaste'
+  } else { "3a. Snipaste is not running: skipped" }
   CloseEdge
 
   "4. Normal window (no wide-gamut image): unchanged"
