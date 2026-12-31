@@ -1,5 +1,5 @@
 # Live test of a running SnipFix with the real Snipping Tool (PowerShell 7).
-# Needs: HDR on, SDR content brightness above 80 nits, Microsoft Edge, Snipping Tool with its
+# Needs: HDR on, SDR content brightness at 240 nits (the 3x colours below), Microsoft Edge, Snipping Tool with its
 # "HDR screenshot color corrector" OFF and auto-save to the Screenshots folder ON (defaults).
 # Opens a test page with reference colours and a PNG carrying gAMA+cHRM (what puts a Chromium
 # window into FP16 output) in a separate Edge instance, takes screenshots every way Windows
@@ -133,7 +133,7 @@ function StartWatch { $script:watch = [PowerShell]::Create(); [void]$script:watc
     @($low, $back) }); $script:async = $script:watch.BeginInvoke() }
 function StopWatch { $r = $script:watch.EndInvoke($script:async); $script:watch.Dispose(); return $r }
 
-function NewShot($t0) { for ($k = 0; $k -lt 60; $k++) { $f = Get-ChildItem $shots -File -Filter *.png | Where-Object { $_.LastWriteTime -ge $t0 } | Select-Object -First 1; if ($f) { Start-Sleep -Milliseconds 400; return $f }; Start-Sleep -Milliseconds 150 }; return $null }
+function NewShot($t0) { for ($k = 0; $k -lt 60; $k++) { $f = Get-ChildItem $shots -File -Filter *.png | Where-Object { $_.CreationTime -ge $t0 -and $_.LastWriteTime -ge $t0 } | Select-Object -First 1; if ($f) { Start-Sleep -Milliseconds 400; return $f }; Start-Sleep -Milliseconds 150 }; return $null }
 function Drag($bl) {
   $x0 = $bl.x0 + 6; $y0 = $bl.y0 + 6; $x1 = $bl.x0 + 5 * $bl.w - 6; $y1 = $bl.y0 + 70
   [T]::SetCursorPos($x0, $y0) | Out-Null; Start-Sleep -Milliseconds 150; [T]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 150
@@ -157,11 +157,12 @@ function SnipVia($how, $bl, $what, $retry = 1) {
   $want = 5 * $bl.w - 12
   if ([Math]::Abs($b.Width - $want) -gt $want * 0.1 -and $retry -gt 0) {   # the drag missed: a test hiccup, not SnipFix
     "  (snip was $($b.Width) px wide instead of ~${want}: dragging again)"
-    $b.Dispose(); Remove-Item $f.FullName -Force
+    $b.Dispose()   # the file stays: it may not be ours
     [T]::Key(0x1B, $false); [T]::Key(0x1B, $true); Start-Sleep 1
     return SnipVia $how $bl $what ($retry - 1)
   }
-  $got = MeasureBlocks $b 0 0 ($b.Width / $want * $bl.w); $b.Dispose(); Remove-Item $f.FullName -Force
+  $got = MeasureBlocks $b 0 0 ($b.Width / $want * $bl.w); $ours = [Math]::Abs($b.Width - $want) -le $want * 0.1; $b.Dispose()
+  if ($ours) { Remove-Item $f.FullName -Force }
   CheckColours $got $what
   Report $w $what
 }
@@ -217,7 +218,7 @@ try {
   [T]::Key(0x5B, $false); [T]::Key(0x2C, $false); [T]::Key(0x2C, $true); [T]::Key(0x5B, $true)
   $w = StopWatch; $f = NewShot $t0
   if ($f) { $vs = [Windows.Forms.SystemInformation]::VirtualScreen; $b = [Drawing.Bitmap]::FromFile($f.FullName)
-    $got = MeasureBlocks $b ($bl.x0 - $vs.X) ($bl.y0 - $vs.Y + 10) $bl.w; $b.Dispose(); Remove-Item $f.FullName -Force; CheckColours $got 'Win+PrtScn' } else { Check $false 'Win+PrtScn: no file' }
+    $got = MeasureBlocks $b ($bl.x0 - $vs.X) ($bl.y0 - $vs.Y + 10) $bl.w; $ours = $b.Width -eq $vs.Width -and $b.Height -eq $vs.Height; $b.Dispose(); if ($ours) { Remove-Item $f.FullName -Force }; CheckColours $got 'Win+PrtScn' } else { Check $false 'Win+PrtScn: no file' }
   Report $w 'Win+PrtScn'
 
   "3. Alt+PrtScn (active window to the clipboard)"

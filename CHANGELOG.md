@@ -11,6 +11,10 @@ All notable changes to SnipFix are listed here. The format follows
 - The documentation names Windows 10 1709 as the oldest version, not 1607: Windows cannot report the SDR white level
   before that.
 
+### Fixed
+
+- The live test could delete a screenshot that was not its own. It now deletes only new files of the size it expects.
+
 ## [1.1.0] - 2026-12-31
 
 ### Added
