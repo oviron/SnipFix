@@ -1,14 +1,15 @@
 # SnipFix
 
 Exact colours in Windows screenshots with HDR on. Works with the built-in Snipping
-Tool (Win+Shift+S, PrtScn, its New button) and with Win+PrtScn / Alt+PrtScn.
-11 KB, no installer, no C runtime, idles at zero CPU.
+Tool (Win+Shift+S, PrtScn, its New button), with Win+PrtScn / Alt+PrtScn and with
+Snipaste's hotkeys. 13 KB, no installer, no C runtime, idles at zero CPU.
 
 ## Install
 
 Download `SnipFix.exe` from [Releases](../../releases/latest), put it anywhere and run
 it. A tray icon appears; right-click it for **Start with Windows** and **Exit**.
-Keep Snipping Tool's "HDR screenshot color corrector" off. Windows 10 1607+ / 11.
+Keep Snipping Tool's "HDR screenshot color corrector" off, and in Snipaste
+"Adjust colors for screenshots taken on HDR monitors". Windows 10 1607+ / 11.
 
 ## The problem
 
@@ -39,6 +40,12 @@ level back.
   the overlay is shown (the frame is frozen by then). Any way of starting a snip works.
 * Win+PrtScn, Alt+PrtScn (and PrtScn when it doesn't open snipping): a keyboard hook
   lowers before the key reaches Windows and restores 250 ms later.
+* Snipaste: the same hook, for its Snip (F1), Snip and copy (Ctrl+F1) and Custom snip
+  hotkeys. They are read from Snipaste's `config.ini` (next to `Snipaste.exe`, or in the
+  package folder of the Store version), so changed hotkeys work too. The level is back
+  50 ms after Snipaste shows its overlay. Snips started from its tray icon, the command
+  line or a custom command, delayed snips, and a `config.ini` moved elsewhere are not
+  covered.
 * The screen dims for about a quarter of a second.
 * Never left dimmed: a 2 s safety timer; the original level is kept in
   `HKCU\Software\SnipFix\Pending` while lowered and restored on the next start if
@@ -49,7 +56,9 @@ Setting SDR white uses `DisplayConfigSetDeviceInfo` with the private type
 `0xFFFFFFEE`, the call behind the Settings slider (also used by Twinkle Tray). A
 Windows update could change it; SnipFix would then simply stop helping.
 
-Leave Snipping Tool's "HDR screenshot color corrector" **off**.
+Leave Snipping Tool's "HDR screenshot color corrector" **off**, and Snipaste's "Adjust
+colors for screenshots taken on HDR monitors" (Snip → Display) too: it greys out bright
+colours by itself, and it can use a frame from before the key press.
 
 Real HDR content (a game, an HDR video) still clips in an SDR screenshot, as before.
 
@@ -71,11 +80,12 @@ fails).
 # SnipFix (по-русски)
 
 Точные цвета скриншотов при включённом HDR. Работает со штатными «Ножницами»
-(Win+Shift+S, PrtScn, кнопка «Создать») и с Win+PrtScn / Alt+PrtScn.
+(Win+Shift+S, PrtScn, кнопка «Создать»), с Win+PrtScn / Alt+PrtScn и с горячими
+клавишами Snipaste (F1, Ctrl+F1 или те, что заданы в его настройках).
 
 Окна на Chromium (Edge, Chrome, Discord, VS Code, Steam) при любой картинке не в
 sRGB переходят в HDR-формат и сами осветляют обычные цвета в 240/80 = 3 раза; захват
 экрана это обрезает — скриншот пересвечен. SnipFix на время снимка (~0,25 с) ставит
 яркость SDR 80 нит, сообщает окнам Chromium, что экран изменился, и возвращает вашу
-яркость. Экран на мгновение темнеет. Корректор HDR в «Ножницах» должен быть
-выключен. Значок в трее: автозапуск и выход.
+яркость. Экран на мгновение темнеет. Корректор HDR в «Ножницах» и
+коррекция цветов для HDR в Snipaste должны быть выключены. Значок в трее: автозапуск и выход.

@@ -1,7 +1,7 @@
 /*
  * SnipFix - exact colours in Windows screenshots with HDR on.
- * Windows layer: display SDR white level, Snipping Tool overlay watch, PrtScn keys,
- * tray icon, autostart. Built without the C runtime.
+ * Windows layer: display SDR white level, Snipping Tool overlay watch, PrtScn and
+ * Snipaste keys, tray icon, autostart. Built without the C runtime.
  */
 #define WIN32_LEAN_AND_MEAN
 #define _WIN32_WINNT 0x0A00
@@ -19,9 +19,13 @@ extern IMAGE_DOS_HEADER __ImageBase;            /* this module: no GetModuleHand
 #define SHOWN_DELAY_MS 50
 #define SAFETY_MS    2000                       /* overlay path: it shows within ~0.4 s */
 #define KEY_HOLD_MS  250                        /* Win+PrtScn / Alt+PrtScn: capture is immediate */
+#define SNIPASTE_SAFETY_MS 1000                 /* Snipaste shows its overlay ~0.1 s after the key */
+#define REPAINT_MS   40                         /* Snipaste grabs ~30 ms after the key: let Chromium repaint first */
 #define MAX_TARGETS  8
 #define OVERLAY_CLASS L"SnipOverlayRootWindow"  /* Snipping Tool's screen overlay */
 #define CHROME_CLASS L"Chrome_WidgetWin_"       /* Chromium/Electron top-level windows */
+#define SNIPASTE_TITLE L"Snipper - Snipaste"    /* its overlay: exists, hidden, while Snipaste runs */
+#define SNIPASTE_STORE_DIR L"%LOCALAPPDATA%\\Packages\\45479liulios.17062D84F7C46_p7pnf6hceqser\\LocalState"
 #define CFG_KEY      L"Software\\SnipFix"
 #define RUN_KEY      L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
 #define KB_KEY       L"Control Panel\\Keyboard"
@@ -63,6 +67,12 @@ static struct {
     int nsaved;
     const Strings *s;
     wchar_t self[MAX_PATH];
+    struct {
+        HWND overlay;
+        WIN32_FILE_ATTRIBUTE_DATA read;         /* config.ini as it was when the keys were read */
+        SfHotkey keys[3];
+        wchar_t ini[MAX_PATH];
+    } sp;
 } g;
 
 static wchar_t buf[MAX_PATH + 8];
@@ -171,7 +181,7 @@ static void act(SfEvent e)
     switch (sf_on_event(&g.st, e)) {
     case SF_ACT_BEGIN:
         if (!lower()) { sf_cancel(&g.st); return; }   /* no HDR display above 80 nits */
-        SetTimer(g.hwnd, TIMER_SAFETY, e == SF_EV_DIRECT_CAPTURE ? KEY_HOLD_MS : SAFETY_MS, NULL);
+        SetTimer(g.hwnd, TIMER_SAFETY, e == SF_EV_DIRECT_CAPTURE ? KEY_HOLD_MS : e == SF_EV_SNIPASTE_KEY ? SNIPASTE_SAFETY_MS : SAFETY_MS, NULL);
         break;
     case SF_ACT_END_SOON:
         SetTimer(g.hwnd, TIMER_RESTORE, SHOWN_DELAY_MS, NULL);
@@ -184,6 +194,71 @@ static void act(SfEvent e)
     }
 }
 
+/* ---------- Snipaste ---------- */
+
+/* The desktop version keeps config.ini next to Snipaste.exe, the Store one in its package folder. */
+static void snipaste_find_config(HWND overlay)
+{
+    DWORD pid = 0, len = ARRAYSIZE(g.sp.ini);
+    wchar_t *ini = g.sp.ini;
+    ini[0] = 0;
+    GetWindowThreadProcessId(overlay, &pid);
+    HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!p) return;
+    BOOL ok = QueryFullProcessImageNameW(p, 0, ini, &len);
+    CloseHandle(p);
+    if (!ok) { ini[0] = 0; return; }
+    int dir = 0, store = 0;
+    for (int i = 0; ini[i]; i++)
+        if (ini[i] == L'\\') {
+            dir = i;
+            if (CompareStringOrdinal(ini + i, 13, L"\\WindowsApps\\", 13, TRUE) == CSTR_EQUAL) store = 1;
+        }
+    ini[dir] = 0;
+    if (store) {
+        len = ExpandEnvironmentStringsW(SNIPASTE_STORE_DIR, ini, ARRAYSIZE(g.sp.ini));
+        if (!len || len > ARRAYSIZE(g.sp.ini)) { ini[0] = 0; return; }
+    }
+    if (lstrlenW(ini) + 12 > MAX_PATH) { ini[0] = 0; return; }
+    lstrcatW(ini, L"\\config.ini");
+}
+
+/* Called for keys that may be a hotkey, so a changed setting is noticed without polling.
+ * Settings left at their defaults are missing from config.ini; an empty one means no hotkey. */
+static HWND snipaste_refresh(void)
+{
+    static const struct { const wchar_t *name, *def; } KEYS[ARRAYSIZE(g.sp.keys)] = {
+        { L"snip", L"16777264, 112" /* F1 */ }, { L"snip_and_copy", L"83886128, 112" /* Ctrl+F1 */ }, { L"custom_snip", L"" }
+    };
+    HWND overlay = FindWindowW(NULL, SNIPASTE_TITLE);
+    BOOL found = overlay && overlay != g.sp.overlay;
+    if (!overlay) return NULL;
+    if (found) {
+        g.sp.overlay = overlay;
+        snipaste_find_config(overlay);
+    }
+    WIN32_FILE_ATTRIBUTE_DATA now = { 0 };
+    if (g.sp.ini[0]) GetFileAttributesExW(g.sp.ini, GetFileExInfoStandard, &now);
+    if (!found && now.nFileSizeLow == g.sp.read.nFileSizeLow &&
+        CompareFileTime(&now.ftLastWriteTime, &g.sp.read.ftLastWriteTime) == 0) return overlay;
+    g.sp.read = now;
+    for (int i = 0; i < (int)ARRAYSIZE(KEYS); i++) {
+        wchar_t v[40];
+        lstrcpynW(v, KEYS[i].def, ARRAYSIZE(v));
+        if (g.sp.ini[0]) GetPrivateProfileStringW(L"Hotkey", KEYS[i].name, KEYS[i].def, v, ARRAYSIZE(v), g.sp.ini);
+        sf_parse_hotkey(v, &g.sp.keys[i]);
+    }
+    return overlay;
+}
+
+/* Is Snipaste about to take a screenshot because of this key? */
+static BOOL snipaste_key(unsigned vk, unsigned mods)
+{
+    if (!sf_hotkey_like(vk, mods) && !sf_hotkey_pressed(g.sp.keys, ARRAYSIZE(g.sp.keys), vk, mods)) return FALSE;
+    HWND overlay = snipaste_refresh();
+    return overlay && !IsWindowVisible(overlay) && sf_hotkey_pressed(g.sp.keys, ARRAYSIZE(g.sp.keys), vk, mods);
+}
+
 /* The overlay window is created ~0.15 s before Snipping Tool grabs the screen:
  * lowering takes ~30 ms, well inside that. */
 static void CALLBACK on_win_event(HWINEVENTHOOK h, DWORD ev, HWND w, LONG obj, LONG child, DWORD tid, DWORD ms)
@@ -191,6 +266,7 @@ static void CALLBACK on_win_event(HWINEVENTHOOK h, DWORD ev, HWND w, LONG obj, L
     wchar_t cls[ARRAYSIZE(OVERLAY_CLASS)];
     (void)h; (void)tid; (void)ms;
     if (!w || obj != OBJID_WINDOW || child != CHILDID_SELF) return;
+    if (w == g.sp.overlay && ev == EVENT_OBJECT_SHOW) { act(SF_EV_OVERLAY_SHOWN); return; }
     if (!GetClassNameW(w, cls, ARRAYSIZE(cls)) || lstrcmpW(cls, OVERLAY_CLASS) != 0) return;
     act(ev == EVENT_OBJECT_CREATE ? SF_EV_OVERLAY_CREATED : ev == EVENT_OBJECT_SHOW ? SF_EV_OVERLAY_SHOWN : SF_EV_OVERLAY_GONE);
 }
@@ -204,16 +280,22 @@ static int prtscn_opens_snipping(void)
     return v != 0;
 }
 
-/* Only PrtScn is looked at. Lowering happens here, before the key reaches Windows:
- * Win+PrtScn and Alt+PrtScn capture the moment the key goes down. */
+/* Only PrtScn and Snipaste's hotkeys matter; no key is stored or changed. Lowering happens here, before the key reaches Windows:
+ * Win+PrtScn, Alt+PrtScn and Snipaste capture the moment the key goes down. */
 static LRESULT CALLBACK kb_proc(int code, WPARAM wp, LPARAM lp)
 {
     if (code == HC_ACTION) {
         const KBDLLHOOKSTRUCT *k = (const KBDLLHOOKSTRUCT *)lp;
-        if (k->vkCode == SF_VK_SNAPSHOT &&
-            sf_direct_capture(k->vkCode, wp == WM_KEYDOWN || wp == WM_SYSKEYDOWN, held(VK_LWIN) || held(VK_RWIN),
-                              (k->flags & LLKHF_ALTDOWN) != 0, prtscn_opens_snipping()))
+        int down = wp == WM_KEYDOWN || wp == WM_SYSKEYDOWN;
+        int win = held(VK_LWIN) || held(VK_RWIN), alt = (k->flags & LLKHF_ALTDOWN) != 0;
+        unsigned mods = (win ? SF_MOD_WIN : 0) | (alt ? SF_MOD_ALT : 0) | (held(VK_CONTROL) ? SF_MOD_CTRL : 0) |
+                        (held(VK_SHIFT) ? SF_MOD_SHIFT : 0);
+        if (down && !g.st.active && snipaste_key(k->vkCode, mods)) {
+            act(SF_EV_SNIPASTE_KEY);
+            if (g.st.active) Sleep(REPAINT_MS);
+        } else if (k->vkCode == SF_VK_SNAPSHOT && sf_direct_capture(k->vkCode, down, win, alt, prtscn_opens_snipping())) {
             act(SF_EV_DIRECT_CAPTURE);
+        }
     }
     return CallNextHookEx(NULL, code, wp, lp);
 }
