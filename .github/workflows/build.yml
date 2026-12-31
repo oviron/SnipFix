@@ -42,11 +42,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install llvm-mingw ${{ env.LLVM_MINGW }}
+        env:
+          GH_TOKEN: ${{ github.token }}   # without it the API limit is shared with other runners
         run: |
-          url=$(curl -fsSL "https://api.github.com/repos/mstorsjo/llvm-mingw/releases/tags/$LLVM_MINGW" |
-                jq -r '.assets[].browser_download_url | select(test("ucrt-ubuntu-[0-9.]+-x86_64\\.tar\\.xz$"))' | head -1)
-          test -n "$url"
-          curl -fsSL "$url" | tar xJ
+          set -o pipefail
+          gh release download "$LLVM_MINGW" -R mstorsjo/llvm-mingw -p '*-ucrt-ubuntu-*-x86_64.tar.xz' -O - | tar xJ
           echo "$PWD/$(ls -d llvm-mingw-*/ | head -1)bin" >> "$GITHUB_PATH"
       - run: CC=x86_64-w64-mingw32-clang ./build.sh
       - name: Check imports and PE security flags
