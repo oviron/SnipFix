@@ -145,9 +145,9 @@ static BOOL lower(void)
 static void restore(void)
 {
     for (int i = 0; i < g.nsaved; i++) set_level(&g.saved[i], g.saved[i].level);
-    notify_chromium(0);
     g.nsaved = 0;
     RegDeleteKeyValueW(HKEY_CURRENT_USER, CFG_KEY, L"Pending");
+    notify_chromium(0);     /* last: the keyboard hook may run in here and start the next capture */
 }
 
 /* After a crash or a kill mid-capture. Adapter LUIDs change across reboots, so

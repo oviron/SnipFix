@@ -5,8 +5,8 @@
 # window into FP16 output) in a separate Edge instance, takes screenshots every way Windows
 # offers, and checks the colours. Don't touch the mouse or keyboard while it runs.
 # If Snipaste is running (its HDR colour adjustment off), its Snip hotkey is tested too;
-# -SnipasteKey is that key's virtual-key code (F1 by default).
-param([string]$Exe = (Join-Path $PSScriptRoot '..\build\SnipFix.exe'), [switch]$NoSnipFix, [int]$SnipasteKey = 0x70)
+# -SnipasteKey is that key's virtual-key code (F1 by default), -SnipasteModifier the one held with it.
+param([string]$Exe = (Join-Path $PSScriptRoot '..\build\SnipFix.exe'), [switch]$NoSnipFix, [int]$SnipasteKey = 0x70, [int]$SnipasteModifier = 0)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type -Language CSharp @'
@@ -176,9 +176,11 @@ function Report($w, $what) {
 function SnipasteVia($h, $bl, $what) {
   [T]::SetForegroundWindow($h) | Out-Null; Start-Sleep 1
   StartWatch; Start-Sleep -Milliseconds 100
+  if ($SnipasteModifier) { [T]::Key($SnipasteModifier, $false) }
   [T]::Key($SnipasteKey, $false); [T]::Key($SnipasteKey, $true)
+  if ($SnipasteModifier) { [T]::Key($SnipasteModifier, $true) }
   for ($k = 0; $k -lt 200 -and [T]::FindTitle('Snipper - Snipaste') -eq [IntPtr]::Zero; $k++) { Start-Sleep -Milliseconds 10 }
-  if ([T]::FindTitle('Snipper - Snipaste') -eq [IntPtr]::Zero) { [void](StopWatch); Check $false "${what}: its overlay did not appear (another hotkey? use -SnipasteKey)"; return }
+  if ([T]::FindTitle('Snipper - Snipaste') -eq [IntPtr]::Zero) { [void](StopWatch); Check $false "${what}: its overlay did not appear (another hotkey? use -SnipasteKey, -SnipasteModifier)"; return }
   Start-Sleep -Milliseconds 600
   Drag $bl; Start-Sleep -Milliseconds 300
   $vs = [Windows.Forms.SystemInformation]::VirtualScreen
