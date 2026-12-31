@@ -14,6 +14,8 @@ All notable changes to SnipFix are listed here. The format follows
 ### Fixed
 
 - The live test could delete a screenshot that was not its own. It now deletes only new files of the size it expects.
+- The live test looked for screenshots in a folder of the author's PC first. It now uses `Pictures\Screenshots`, or the
+  folder given with `-Screenshots`.
 
 ## [1.1.0] - 2026-12-31
 
