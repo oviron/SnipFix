@@ -67,12 +67,9 @@ static struct {
     int nsaved;
     const Strings *s;
     wchar_t self[MAX_PATH];
-    struct {
-        HWND overlay;
-        WIN32_FILE_ATTRIBUTE_DATA read;         /* config.ini as it was when the keys were read */
-        SfHotkey keys[3];
-        wchar_t ini[MAX_PATH];
-    } sp;
+    HANDLE sp_wake;             /* a Qt window appeared: look for Snipaste */
+    HWND volatile sp_overlay;   /* these two are written by the Snipaste thread */
+    volatile LONG sp_keys[3];
 } g;
 
 static wchar_t buf[MAX_PATH + 8];
@@ -196,67 +193,92 @@ static void act(SfEvent e)
 
 /* ---------- Snipaste ---------- */
 
-/* The desktop version keeps config.ini next to Snipaste.exe, the Store one in its package folder. */
-static void snipaste_find_config(HWND overlay)
+/* The desktop version keeps config.ini next to Snipaste.exe, the Store one in its package
+ * folder. Returns the length of the folder part, 0 if unknown. */
+static int snipaste_config(HANDLE process, wchar_t *ini)
 {
-    DWORD pid = 0, len = ARRAYSIZE(g.sp.ini);
-    wchar_t *ini = g.sp.ini;
-    ini[0] = 0;
-    GetWindowThreadProcessId(overlay, &pid);
-    HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    if (!p) return;
-    BOOL ok = QueryFullProcessImageNameW(p, 0, ini, &len);
-    CloseHandle(p);
-    if (!ok) { ini[0] = 0; return; }
-    int dir = 0, store = 0;
+    DWORD len = MAX_PATH - 12;                  /* leaves room for \config.ini */
+    int dir = 0;
+    if (!process || !QueryFullProcessImageNameW(process, 0, ini, &len)) return 0;
     for (int i = 0; ini[i]; i++)
         if (ini[i] == L'\\') {
             dir = i;
-            if (CompareStringOrdinal(ini + i, 13, L"\\WindowsApps\\", 13, TRUE) == CSTR_EQUAL) store = 1;
+            if (i + 13 <= (int)len && CompareStringOrdinal(ini + i, 13, L"\\WindowsApps\\", 13, TRUE) == CSTR_EQUAL) {
+                len = ExpandEnvironmentStringsW(SNIPASTE_STORE_DIR, ini, MAX_PATH - 12);
+                if (!len || len > MAX_PATH - 12) return 0;
+                dir = (int)len - 1;
+                break;
+            }
         }
-    ini[dir] = 0;
-    if (store) {
-        len = ExpandEnvironmentStringsW(SNIPASTE_STORE_DIR, ini, ARRAYSIZE(g.sp.ini));
-        if (!len || len > ARRAYSIZE(g.sp.ini)) { ini[0] = 0; return; }
-    }
-    if (lstrlenW(ini) + 12 > MAX_PATH) { ini[0] = 0; return; }
-    lstrcatW(ini, L"\\config.ini");
+    lstrcpyW(ini + dir, L"\\config.ini");
+    return dir;
 }
 
-/* Called for keys that may be a hotkey, so a changed setting is noticed without polling.
- * Settings left at their defaults are missing from config.ini; an empty one means no hotkey. */
-static HWND snipaste_refresh(void)
+/* Settings left at their defaults are missing from config.ini; an empty one means no hotkey. */
+static void snipaste_read_keys(const wchar_t *ini)
 {
-    static const struct { const wchar_t *name, *def; } KEYS[ARRAYSIZE(g.sp.keys)] = {
+    static const struct { const wchar_t *name, *def; } KEYS[ARRAYSIZE(g.sp_keys)] = {
         { L"snip", L"16777264, 112" /* F1 */ }, { L"snip_and_copy", L"83886128, 112" /* Ctrl+F1 */ }, { L"custom_snip", L"" }
     };
-    HWND overlay = FindWindowW(NULL, SNIPASTE_TITLE);
-    BOOL found = overlay && overlay != g.sp.overlay;
-    if (!overlay) return NULL;
-    if (found) {
-        g.sp.overlay = overlay;
-        snipaste_find_config(overlay);
-    }
-    WIN32_FILE_ATTRIBUTE_DATA now = { 0 };
-    if (g.sp.ini[0]) GetFileAttributesExW(g.sp.ini, GetFileExInfoStandard, &now);
-    if (!found && now.nFileSizeLow == g.sp.read.nFileSizeLow &&
-        CompareFileTime(&now.ftLastWriteTime, &g.sp.read.ftLastWriteTime) == 0) return overlay;
-    g.sp.read = now;
     for (int i = 0; i < (int)ARRAYSIZE(KEYS); i++) {
         wchar_t v[40];
-        lstrcpynW(v, KEYS[i].def, ARRAYSIZE(v));
-        if (g.sp.ini[0]) GetPrivateProfileStringW(L"Hotkey", KEYS[i].name, KEYS[i].def, v, ARRAYSIZE(v), g.sp.ini);
-        sf_parse_hotkey(v, &g.sp.keys[i]);
+        if (*ini) GetPrivateProfileStringW(L"Hotkey", KEYS[i].name, KEYS[i].def, v, ARRAYSIZE(v), ini);
+        else lstrcpynW(v, KEYS[i].def, ARRAYSIZE(v));
+        g.sp_keys[i] = (LONG)sf_parse_hotkey(v);
     }
-    return overlay;
+}
+
+/* Its own thread, so that a slow disk never holds up the keyboard hook. Sleeps until
+ * Snipaste may have started, its folder changes, or it exits. */
+static DWORD WINAPI snipaste_thread(void *arg)
+{
+    static wchar_t ini[MAX_PATH];
+    (void)arg;
+    for (;;) {
+        HWND overlay = FindWindowW(NULL, SNIPASTE_TITLE);
+        if (!overlay) { WaitForSingleObject(g.sp_wake, INFINITE); Sleep(500); continue; }
+        DWORD pid = 0;
+        GetWindowThreadProcessId(overlay, &pid);
+        HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid);
+        HANDLE change = INVALID_HANDLE_VALUE;
+        int dir = snipaste_config(process, ini);
+        if (dir) {
+            ini[dir] = 0;
+            change = FindFirstChangeNotificationW(ini, FALSE, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE);
+            ini[dir] = L'\\';
+        } else {
+            ini[0] = 0;
+        }
+        snipaste_read_keys(ini);
+        g.sp_overlay = overlay;
+        while (IsWindow(overlay)) {
+            HANDLE h[3] = { g.sp_wake };
+            DWORD n = 1, ichange = 0, r;
+            if (process) h[n++] = process;
+            if (change != INVALID_HANDLE_VALUE) { ichange = n; h[n++] = change; }
+            r = WaitForMultipleObjects(n, h, FALSE, INFINITE);
+            if (r == WAIT_FAILED || (process && r == WAIT_OBJECT_0 + 1)) break;
+            Sleep(200);                         /* let it finish writing */
+            if (ichange && r == WAIT_OBJECT_0 + ichange) {
+                if (!FindNextChangeNotification(change)) { FindCloseChangeNotification(change); change = INVALID_HANDLE_VALUE; }
+                snipaste_read_keys(ini);
+            }
+        }
+        g.sp_overlay = NULL;
+        if (change != INVALID_HANDLE_VALUE) FindCloseChangeNotification(change);
+        if (process) CloseHandle(process);
+        Sleep(200);
+    }
 }
 
 /* Is Snipaste about to take a screenshot because of this key? */
-static BOOL snipaste_key(unsigned vk, unsigned mods)
+static BOOL snipaste_key(unsigned key)
 {
-    if (!sf_hotkey_like(vk, mods) && !sf_hotkey_pressed(g.sp.keys, ARRAYSIZE(g.sp.keys), vk, mods)) return FALSE;
-    HWND overlay = snipaste_refresh();
-    return overlay && !IsWindowVisible(overlay) && sf_hotkey_pressed(g.sp.keys, ARRAYSIZE(g.sp.keys), vk, mods);
+    HWND overlay = g.sp_overlay;
+    if (!overlay) return FALSE;
+    for (int i = 0; i < (int)ARRAYSIZE(g.sp_keys); i++)
+        if ((unsigned)g.sp_keys[i] == key) return IsWindow(overlay) && !IsWindowVisible(overlay);
+    return FALSE;
 }
 
 /* The overlay window is created ~0.15 s before Snipping Tool grabs the screen:
@@ -266,8 +288,10 @@ static void CALLBACK on_win_event(HWINEVENTHOOK h, DWORD ev, HWND w, LONG obj, L
     wchar_t cls[ARRAYSIZE(OVERLAY_CLASS)];
     (void)h; (void)tid; (void)ms;
     if (!w || obj != OBJID_WINDOW || child != CHILDID_SELF) return;
-    if (w == g.sp.overlay && ev == EVENT_OBJECT_SHOW) { act(SF_EV_OVERLAY_SHOWN); return; }
-    if (!GetClassNameW(w, cls, ARRAYSIZE(cls)) || lstrcmpW(cls, OVERLAY_CLASS) != 0) return;
+    if (w == g.sp_overlay && ev == EVENT_OBJECT_SHOW) { act(SF_EV_SNIPASTE_SHOWN); return; }
+    if (!GetClassNameW(w, cls, ARRAYSIZE(cls))) return;
+    if (ev == EVENT_OBJECT_CREATE && cls[0] == L'Q' && cls[1] == L't') SetEvent(g.sp_wake); /* Snipaste is a Qt program */
+    if (lstrcmpW(cls, OVERLAY_CLASS) != 0) return;
     act(ev == EVENT_OBJECT_CREATE ? SF_EV_OVERLAY_CREATED : ev == EVENT_OBJECT_SHOW ? SF_EV_OVERLAY_SHOWN : SF_EV_OVERLAY_GONE);
 }
 
@@ -290,7 +314,7 @@ static LRESULT CALLBACK kb_proc(int code, WPARAM wp, LPARAM lp)
         int win = held(VK_LWIN) || held(VK_RWIN), alt = (k->flags & LLKHF_ALTDOWN) != 0;
         unsigned mods = (win ? SF_MOD_WIN : 0) | (alt ? SF_MOD_ALT : 0) | (held(VK_CONTROL) ? SF_MOD_CTRL : 0) |
                         (held(VK_SHIFT) ? SF_MOD_SHIFT : 0);
-        if (down && !g.st.active && snipaste_key(k->vkCode, mods)) {
+        if (down && !g.st.active && snipaste_key(mods | k->vkCode)) {
             act(SF_EV_SNIPASTE_KEY);
             if (g.st.active) Sleep(REPAINT_MS);
         } else if (k->vkCode == SF_VK_SNAPSHOT && sf_direct_capture(k->vkCode, down, win, alt, prtscn_opens_snipping())) {
@@ -457,6 +481,9 @@ static int run(void)
 
     g.ev = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, NULL, on_win_event, 0, 0,
                            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+    g.sp_wake = CreateEventW(NULL, FALSE, FALSE, NULL);
+    HANDLE t = g.sp_wake ? CreateThread(NULL, 0, snipaste_thread, NULL, 0, NULL) : NULL;
+    if (t) CloseHandle(t);
     g.kb = SetWindowsHookExW(WH_KEYBOARD_LL, kb_proc, HINST, 0);
     add_tray();
 

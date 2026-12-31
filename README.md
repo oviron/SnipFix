@@ -72,6 +72,7 @@ CC=x86_64-w64-mingw32-clang ./build.sh   # build/SnipFix.exe
 `tests/live_test.ps1` (PowerShell 7) tests a running SnipFix with the real Snipping
 Tool: a test page with reference colours and a `gAMA`+`cHRM` PNG in a separate Edge
 instance, every capture path, the dimming time, restoring, and crash recovery.
+Snipaste is tested too if it is running.
 `-NoSnipFix` runs it as a control without SnipFix (everything on the FP16 window
 fails).
 
