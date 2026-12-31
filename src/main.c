@@ -269,6 +269,7 @@ static DWORD WINAPI snipaste_thread(void *arg)
         if (process) CloseHandle(process);
         Sleep(200);
     }
+    return 0;
 }
 
 /* Is Snipaste about to take a screenshot because of this key? */
