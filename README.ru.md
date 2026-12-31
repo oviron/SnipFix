@@ -7,7 +7,7 @@
 [English](README.md) · **Русский**
 
 <p>
-<a href="https://github.com/oviron/SnipFix/releases/latest"><img src="https://img.shields.io/github/v/release/oviron/SnipFix?style=flat-square&color=1FD1B2&labelColor=162B3D" alt="Последний выпуск"></a>
+<a href="https://github.com/oviron/SnipFix/releases/latest"><img src="https://img.shields.io/github/v/release/oviron/SnipFix?style=flat-square&color=1FD1B2&labelColor=162B3D" alt="Последний релиз"></a>
 <a href="https://github.com/oviron/SnipFix/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/oviron/SnipFix/build.yml?branch=master&style=flat-square&label=build&labelColor=162B3D" alt="Состояние сборки"></a>
 <img src="https://img.shields.io/badge/Windows-10%201709%2B%20%7C%2011-2B6CB0?style=flat-square&labelColor=162B3D" alt="Windows 10 1709 и новее, Windows 11">
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2B6CB0?style=flat-square&labelColor=162B3D" alt="Лицензия MIT"></a>
@@ -46,16 +46,16 @@ Microsoft Store.
 
 ## Установка
 
-1. Скачайте `SnipFix.exe` из [последнего выпуска](https://github.com/oviron/SnipFix/releases/latest) и положите в
-   папку, где он сможет остаться.
+1. Скачайте `SnipFix.exe` из [последнего релиза](https://github.com/oviron/SnipFix/releases/latest) и положите в
+   папку, где он будет лежать постоянно.
 2. Запустите. В трее появится янтарный значок с буквой **H**, возможно, за стрелкой `^`.
 3. Выключите коррекцию HDR в программе для скриншотов, иначе она изменит и без того верные цвета:
    - «Ножницы»: корректор цветов снимков HDR (HDR screenshot color corrector);
-   - Snipaste: Adjust colors for screenshots taken on HDR monitors (Snip > Display). Она приглушает яркие цвета и может взять
-     кадр, снятый до нажатия.
+   - Snipaste: опция Adjust colors for screenshots taken on HDR monitors (Snip > Display). Она приглушает яркие цвета и
+     может взять кадр, снятый ещё до нажатия клавиши.
 
 Файл не подписан, поэтому SmartScreen может показать предупреждение. Чтобы проверить загрузку, сравните результат с
-файлом `SnipFix.exe.sha256` из того же выпуска:
+файлом `SnipFix.exe.sha256` из того же релиза:
 
 ```powershell
 Get-FileHash .\SnipFix.exe
@@ -134,10 +134,10 @@ sequenceDiagram
 - Настоящее HDR-содержимое (игра, HDR-видео) в SDR-скриншоте по-прежнему обрезается.
 - В Snipaste не поддерживаются снимки из значка в трее, командной строки и своих команд, снимки с задержкой, а также
   перенесённый в другое место `config.ini`.
-- Windows не показывает обычной программе клавиши, нажатые, пока впереди окно администратора, поэтому PrtScn и клавиши
+- Windows не показывает обычной программе клавиши, нажатые в окне, запущенном от администратора, поэтому PrtScn и клавиши
   Snipaste там не обрабатываются. «Ножницы» распознаются по окну, а не по клавише.
-- Уровень белого SDR задаётся через `DisplayConfigSetDeviceInfo` с закрытым типом `0xFFFFFFEE`, как это делает ползунок в
-  «Параметрах» (и Twinkle Tray). Обновление Windows может это изменить, тогда SnipFix просто перестанет помогать.
+- Уровень белого SDR задаётся через `DisplayConfigSetDeviceInfo` с недокументированным типом `0xFFFFFFEE`, как это делает
+  ползунок в «Параметрах» (и Twinkle Tray). Обновление Windows может это изменить, тогда SnipFix просто перестанет помогать.
 
 ## Обновление и удаление
 
@@ -151,7 +151,7 @@ sequenceDiagram
 reg delete "HKCU\Software\SnipFix" /f
 ```
 
-## Если что-то не так
+## Если что-то не работает
 
 **Цвета тусклые, белый стал серым.** Не выключена коррекция HDR в «Ножницах» или Snipaste, см. [установку](#установка).
 
@@ -169,7 +169,7 @@ reg delete "HKCU\Software\SnipFix" /f
 
 ## Разработка
 
-Чистый C и Windows API, без рантайма C. Выпуски собираются LLVM-MinGW 20261006, сборка воспроизводимая.
+Чистый C и Windows API, без рантайма C. Релизы собираются LLVM-MinGW 20261006, сборка воспроизводимая.
 
 ```sh
 CC=x86_64-w64-mingw32-clang ./build.sh   # build/SnipFix.exe через LLVM-MinGW
@@ -196,9 +196,9 @@ CI запускает модульные тесты с GCC и clang, собир�
 [Как участвовать](https://github.com/oviron/.github/blob/main/CONTRIBUTING.md) ·
 [Безопасность](https://github.com/oviron/.github/blob/main/SECURITY.md)
 
-## Другие проекты
+## Связанные проекты
 
-- [Switchy](https://github.com/oviron/Switchy): переключение раскладки клавишей Caps Lock. Тот же подход: один крошечный
+- [Switchy](https://github.com/oviron/Switchy): переключение раскладки клавишей Caps Lock. Тот же подход: один маленький
   exe без рантаймов.
 - [discord-drover-rs](https://github.com/oviron/discord-drover-rs): прокси для Discord в Windows, на Rust.
 
