@@ -455,6 +455,7 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_CLOSE:          /* only the tray menu may close SnipFix */
         return 0;
     case WM_DESTROY:
+        if (g.kb) { UnhookWindowsHookEx(g.kb); g.kb = NULL; }   /* no new capture past this point */
         if (g.st.active) { sf_cancel(&g.st); restore(); }
         tray(NIM_DELETE);
         PostQuitMessage(0);
@@ -501,7 +502,6 @@ static int run(void)
 
     MSG m;
     while (GetMessageW(&m, NULL, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); }
-    if (g.kb) UnhookWindowsHookEx(g.kb);
     if (g.ev) UnhookWinEvent(g.ev);
     return 0;
 }
