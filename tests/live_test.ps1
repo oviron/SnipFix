@@ -6,7 +6,9 @@
 # offers, and checks the colours. Don't touch the mouse or keyboard while it runs.
 # If Snipaste is running (its HDR colour adjustment off), its Snip hotkey is tested too;
 # -SnipasteKey is that key's virtual-key code (F1 by default), -SnipasteModifier the one held with it.
-param([string]$Exe = (Join-Path $PSScriptRoot '..\build\SnipFix.exe'), [switch]$NoSnipFix, [int]$SnipasteKey = 0x70, [int]$SnipasteModifier = 0)
+# -Screenshots is the folder Snipping Tool saves to, if it is not Pictures\Screenshots.
+param([string]$Exe = (Join-Path $PSScriptRoot '..\build\SnipFix.exe'), [switch]$NoSnipFix, [int]$SnipasteKey = 0x70, [int]$SnipasteModifier = 0,
+  [string]$Screenshots = (Join-Path ([Environment]::GetFolderPath('MyPictures')) 'Screenshots'))
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type -Language CSharp @'
@@ -49,8 +51,7 @@ public static class T {
 [T]::SetProcessDPIAware() | Out-Null
 $fail = 0
 function Check($ok, $what) { if ($ok) { "  ok   $what" } else { "  FAIL $what"; $script:fail++ } }
-$shots = 'D:\Images\Screenshots'
-if (-not (Test-Path $shots)) { $shots = Join-Path ([Environment]::GetFolderPath('MyPictures')) 'Screenshots' }
+if (-not (Test-Path -LiteralPath $Screenshots -PathType Container)) { throw "No folder $Screenshots, give the one Snipping Tool saves to with -Screenshots" }
 $orig = [T]::Nits()
 "SDR white: $orig nits"
 if ($orig -le 80) { 'SDR white is 80 nits or HDR is off: nothing for SnipFix to do, nothing to test.'; exit 2 }
@@ -133,7 +134,7 @@ function StartWatch { $script:watch = [PowerShell]::Create(); [void]$script:watc
     @($low, $back) }); $script:async = $script:watch.BeginInvoke() }
 function StopWatch { $r = $script:watch.EndInvoke($script:async); $script:watch.Dispose(); return $r }
 
-function NewShot($t0) { for ($k = 0; $k -lt 60; $k++) { $f = Get-ChildItem $shots -File -Filter *.png | Where-Object { $_.CreationTime -ge $t0 -and $_.LastWriteTime -ge $t0 } | Select-Object -First 1; if ($f) { Start-Sleep -Milliseconds 400; return $f }; Start-Sleep -Milliseconds 150 }; return $null }
+function NewShot($t0) { for ($k = 0; $k -lt 60; $k++) { $f = Get-ChildItem -LiteralPath $Screenshots -File -Filter *.png | Where-Object { $_.CreationTime -ge $t0 -and $_.LastWriteTime -ge $t0 } | Select-Object -First 1; if ($f) { Start-Sleep -Milliseconds 400; return $f }; Start-Sleep -Milliseconds 150 }; return $null }
 function Drag($bl) {
   $x0 = $bl.x0 + 6; $y0 = $bl.y0 + 6; $x1 = $bl.x0 + 5 * $bl.w - 6; $y1 = $bl.y0 + 70
   [T]::SetCursorPos($x0, $y0) | Out-Null; Start-Sleep -Milliseconds 150; [T]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 150

@@ -184,7 +184,9 @@ Snipaste is tested too if it is running.
 - It needs PowerShell 7, Microsoft Edge, HDR on with SDR content brightness at 240 nits, and Snipping Tool that opens on
   PrtScn, saves screenshots automatically and has its HDR correction off.
 - It stops a running SnipFix, starts `build/SnipFix.exe` (or the one given with `-Exe`) and leaves it running.
-- It deletes its own screenshots from the Screenshots folder. Do not take others meanwhile: one of the same size would
+- Screenshots are expected in `Pictures\Screenshots`; if Snipping Tool saves elsewhere, give that folder with
+  `-Screenshots`.
+- It deletes its own screenshots from that folder. Do not take others meanwhile: one of the same size would
   be deleted too.
 - `-NoSnipFix` is a control run without SnipFix, where everything on the FP16 window fails. Exit SnipFix first: the
   script does not do it.
