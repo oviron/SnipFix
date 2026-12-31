@@ -264,13 +264,14 @@ static DWORD WINAPI snipaste_thread(void *arg)
             DWORD n = 1, ichange = 0, r;
             if (process) h[n++] = process;
             if (change != INVALID_HANDLE_VALUE) { ichange = n; h[n++] = change; }
-            r = WaitForMultipleObjects(n, h, FALSE, INFINITE);
+            r = WaitForMultipleObjects(n, h, FALSE, ini[0] && !ichange ? 5000 : INFINITE);   /* no notifications: poll */
             if (r == WAIT_FAILED || (process && r == WAIT_OBJECT_0 + 1)) break;
-            Sleep(200);                         /* let it finish writing */
-            if (ichange && r == WAIT_OBJECT_0 + ichange) {
+            if (r == WAIT_OBJECT_0) { Sleep(200); continue; }
+            if (r != WAIT_TIMEOUT) {
+                Sleep(200);                     /* let it finish writing */
                 if (!FindNextChangeNotification(change)) { FindCloseChangeNotification(change); change = INVALID_HANDLE_VALUE; }
-                snipaste_read_keys(ini);
             }
+            snipaste_read_keys(ini);
         }
         g.sp_overlay = NULL;
         if (change != INVALID_HANDLE_VALUE) FindCloseChangeNotification(change);
