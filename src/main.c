@@ -20,6 +20,7 @@ extern IMAGE_DOS_HEADER __ImageBase;            /* this module: no GetModuleHand
 #define SAFETY_MS    2000                       /* overlay path: it shows within ~0.4 s */
 #define KEY_HOLD_MS  250                        /* Win+PrtScn / Alt+PrtScn: capture is immediate */
 #define SNIPASTE_SAFETY_MS 1000                 /* Snipaste shows its overlay ~0.1 s after the key */
+#define NOTIFY_LIMIT_MS 150
 #define REPAINT_MS   40                         /* Snipaste grabs ~30 ms after the key: let Chromium repaint first */
 #define MAX_TARGETS  8
 #define OVERLAY_CLASS L"SnipOverlayRootWindow"  /* Snipping Tool's screen overlay */
@@ -111,7 +112,7 @@ static BOOL CALLBACK notify_one(HWND h, LPARAM lp)
 {
     wchar_t cls[24];
     DWORD_PTR r;
-    (void)lp;
+    if (lp && (int)(GetTickCount() - (DWORD)lp) > 0) return FALSE;
     if (GetClassNameW(h, cls, ARRAYSIZE(cls)) && CompareStringOrdinal(cls, ARRAYSIZE(CHROME_CLASS) - 1,
                                                                     CHROME_CLASS, ARRAYSIZE(CHROME_CLASS) - 1, FALSE) == CSTR_EQUAL)
         SendMessageTimeoutW(h, WM_DISPLAYCHANGE, 32, MAKELPARAM(GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)),
@@ -119,7 +120,8 @@ static BOOL CALLBACK notify_one(HWND h, LPARAM lp)
     return TRUE;
 }
 
-static void notify_chromium(void) { EnumWindows(notify_one, 0); }
+/* A limit for the keyboard hook: Windows drops a hook that is slow to return. */
+static void notify_chromium(DWORD limit_ms) { EnumWindows(notify_one, limit_ms ? (LPARAM)((GetTickCount() + limit_ms) | 1) : 0); }
 
 /* Remembered in HKCU while lowered: if SnipFix dies in those few hundred ms, the
  * next start puts the user's level back. */
@@ -134,14 +136,14 @@ static BOOL lower(void)
     if (!g.nsaved) return FALSE;
     save_pending();
     for (int i = 0; i < g.nsaved; i++) set_level(&g.saved[i], SF_LEVEL_80_NITS);
-    notify_chromium();
+    notify_chromium(NOTIFY_LIMIT_MS);
     return TRUE;
 }
 
 static void restore(void)
 {
     for (int i = 0; i < g.nsaved; i++) set_level(&g.saved[i], g.saved[i].level);
-    notify_chromium();
+    notify_chromium(0);
     g.nsaved = 0;
     RegDeleteKeyValueW(HKEY_CURRENT_USER, CFG_KEY, L"Pending");
 }
@@ -167,7 +169,7 @@ static void restore_pending(void)
                     set_level(&cur, cur.level);
                 }
         }
-    notify_chromium();
+    notify_chromium(0);
     RegDeleteKeyValueW(HKEY_CURRENT_USER, CFG_KEY, L"Pending");
 }
 
@@ -234,9 +236,15 @@ static DWORD WINAPI snipaste_thread(void *arg)
 {
     static wchar_t ini[MAX_PATH];
     (void)arg;
-    for (;;) {
+    for (int tries = 0;;) {
         HWND overlay = FindWindowW(NULL, SNIPASTE_TITLE);
-        if (!overlay) { WaitForSingleObject(g.sp_wake, INFINITE); Sleep(500); continue; }
+        if (!overlay) {                         /* starting up takes it up to 3 s: look for 10 s */
+            if (tries) tries--;
+            else { WaitForSingleObject(g.sp_wake, INFINITE); tries = 20; }
+            Sleep(500);
+            continue;
+        }
+        tries = 0;
         DWORD pid = 0;
         GetWindowThreadProcessId(overlay, &pid);
         HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid);
