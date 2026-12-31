@@ -39,7 +39,8 @@ corrector" is no way out: it tone-maps every capture, and white becomes `#E1E1E1
 - **Snipping Tool**, however you start it: Win+Shift+S, PrtScn, its New button.
 - **Win+PrtScn and Alt+PrtScn**, and plain PrtScn when it does not open Snipping Tool.
 - **Snipaste hotkeys**: Snip (F1), Snip and copy (Ctrl+F1), Custom snip, or whatever you set instead.
-- **Your brightness always comes back**, even if SnipFix is killed in the middle of a capture.
+- **Your brightness comes back** right after the capture. If SnipFix is killed in the middle of one, its next start
+  restores it.
 - **One 13.5 KB file**: no installer, no runtime. Between screenshots it sleeps.
 
 ## Install
@@ -123,7 +124,7 @@ sequenceDiagram
 Snipaste's hotkeys are read from its `config.ini` (next to `Snipaste.exe`, or in the package folder of the Store
 version) and re-read when the file changes.
 
-**Your screen is never left dimmed.** If an overlay does not appear, a timer restores the level: after 2 s for Snipping
+**If something goes wrong.** If an overlay does not appear, a timer restores the level: after 2 s for Snipping
 Tool, 1 s for Snipaste. While it is lowered, the original level is kept in `HKCU\Software\SnipFix\Pending`; if SnipFix
 is killed at that moment, the next start puts it back.
 
@@ -157,7 +158,8 @@ reg delete "HKCU\Software\SnipFix" /f
 **Colours are still overexposed.** Check that the tray icon is there, that the shot does not show real HDR content, and
 that the way you took it is not listed in [Limits](#limits).
 
-**The screen stayed dim.** Start SnipFix again: it restores the level it had saved. You can also set it by hand with the
+**The screen stayed dim.** SnipFix was probably killed in the middle of a capture. Start it again: it restores the level
+it had saved. It tries only once, and only on a display that is on and still at 80 nits. If that does not help, use the
 "SDR content brightness" slider in Settings > System > Display > HDR.
 
 **Nothing happens when I run it.** A second copy exits silently. Look for the icon behind the `^` arrow in the tray.
@@ -175,10 +177,17 @@ CC=x86_64-w64-mingw32-clang ./build.sh   # build/SnipFix.exe with LLVM-MinGW
 ./build.sh test                          # unit tests of the state machine, any OS
 ```
 
-`tests/live_test.ps1` (PowerShell 7, HDR on, Microsoft Edge) tests a running SnipFix with the real Snipping Tool: a page
-with reference colours and a `gAMA` + `cHRM` PNG in a separate Edge instance, every capture path, the dimming time,
-restoring, and crash recovery. Snipaste is tested too if it is running. `-NoSnipFix` runs it as a control without
-SnipFix: everything on the FP16 window then fails.
+`tests/live_test.ps1` tests SnipFix with the real Snipping Tool: a page with reference colours and a `gAMA` +
+`cHRM` PNG in a separate Edge instance, every capture path, the dimming time, restoring, and crash recovery.
+Snipaste is tested too if it is running.
+
+- It needs PowerShell 7, Microsoft Edge, HDR on with SDR content brightness at 240 nits, and Snipping Tool that opens on
+  PrtScn, saves screenshots automatically and has its HDR correction off.
+- It stops a running SnipFix, starts `build/SnipFix.exe` (or the one given with `-Exe`) and leaves it running.
+- It deletes its own screenshots from the Screenshots folder. Do not take others meanwhile: one of the same size would
+  be deleted too.
+- `-NoSnipFix` is a control run without SnipFix, where everything on the FP16 window fails. Exit SnipFix first: the
+  script does not do it.
 
 CI runs the unit tests with GCC and clang, builds with both, and checks that the exe imports nothing but
 `kernel32`, `user32`, `shell32`, `gdi32` and `advapi32`.
